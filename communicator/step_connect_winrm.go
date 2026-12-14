@@ -212,17 +212,31 @@ func (s *StepConnectWinRM) waitForWinRM(state multistep.StateBag, ctx context.Co
 	return comm, nil
 }
 
-// setNoProxy configures the $NO_PROXY env var
+// setNoProxy adds the WinRM address to the proxy bypass list. httpproxy reads
+// no_proxy before NO_PROXY, so both have to be updated when no_proxy is set.
 func setNoProxy(host string, port int) error {
-	current := os.Getenv("NO_PROXY")
 	p := net.JoinHostPort(host, fmt.Sprint(port))
+	if os.Getenv("no_proxy") != "" {
+		if err := appendNoProxy("no_proxy", p); err != nil {
+			return err
+		}
+	}
+	return appendNoProxy("NO_PROXY", p)
+}
+
+// appendNoProxy appends entry to the comma-separated list in the env var name,
+// unless the list already has it.
+func appendNoProxy(name, entry string) error {
+	current := os.Getenv(name)
 	if current == "" {
-		return os.Setenv("NO_PROXY", p)
+		return os.Setenv(name, entry)
 	}
-	if !strings.Contains(current, p) {
-		return os.Setenv("NO_PROXY", strings.Join([]string{current, p}, ","))
+	for _, e := range strings.Split(current, ",") {
+		if strings.TrimSpace(e) == entry {
+			return nil
+		}
 	}
-	return nil
+	return os.Setenv(name, current+","+entry)
 }
 
 // The net/http ProxyFromEnvironment only loads the environment once, when the
